@@ -1,0 +1,299 @@
+// This is your Prisma schema file
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  motorcycles Motorcycle[]
+  
+  @@map("users")
+}
+
+// ─────────────────────────────────────────
+// MOTORCYCLE
+// ─────────────────────────────────────────
+model Motorcycle {
+  id          String   @id @default(cuid())
+  userId      String
+  nickname    String?                     // "Vario Harian"
+  brand       String                      // Honda, Yamaha, Kawasaki
+  model       String                      // Vario 160, NMAX, CBR
+  year        Int
+  licensePlate String
+  color       String?
+  engineCC    Int?
+  chassisNo   String?
+  engineNo    String?
+  currentKm   Int      @default(0)
+  purchaseKm  Int      @default(0)         // KM saat beli
+  purchaseDate DateTime?
+  photo       String?
+  qrCode      String?  @unique             // Digital Passport QR
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents        Document[]
+  serviceRecords   ServiceRecord[]
+  fuelLogs         FuelLog[]
+  expenses         Expense[]
+  components       ComponentLife[]
+  kmLogs           KmLog[]
+  reminders        Reminder[]
+
+  @@map("motorcycles")
+}
+
+// ─────────────────────────────────────────
+// KM LOG - Track odometer history
+// ─────────────────────────────────────────
+model KmLog {
+  id           String     @id @default(cuid())
+  motorcycleId String
+  km           Int
+  note         String?
+  loggedAt     DateTime   @default(now())
+
+  motorcycle   Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("km_logs")
+}
+
+// ─────────────────────────────────────────
+// DOCUMENT - STNK, Pajak, Garansi, Asuransi
+// ─────────────────────────────────────────
+model Document {
+  id           String       @id @default(cuid())
+  motorcycleId String
+  type         DocumentType
+  title        String
+  number       String?      // Nomor dokumen
+  issueDate    DateTime?
+  expiryDate   DateTime?
+  fileUrl      String?
+  note         String?
+  createdAt    DateTime     @default(now())
+
+  motorcycle   Motorcycle   @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("documents")
+}
+
+enum DocumentType {
+  STNK
+  BPKB
+  PAJAK
+  GARANSI
+  ASURANSI
+  OTHER
+}
+
+// ─────────────────────────────────────────
+// SERVICE RECORD
+// ─────────────────────────────────────────
+model ServiceRecord {
+  id           String      @id @default(cuid())
+  motorcycleId String
+  type         ServiceType
+  title        String
+  description  String?
+  workshop     String?     // Nama bengkel
+  kmAtService  Int
+  totalCost    Int         @default(0) // in IDR
+  serviceDate  DateTime
+  nextServiceKm   Int?     // Rekomendasi servis berikutnya
+  nextServiceDate DateTime?
+  invoiceUrl   String?
+  photos       String[]    // Array of photo URLs
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  motorcycle   Motorcycle  @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+  items        ServiceItem[]
+
+  @@map("service_records")
+}
+
+model ServiceItem {
+  id              String        @id @default(cuid())
+  serviceRecordId String
+  name            String        // "Oli", "Filter", "Kampas Rem"
+  type            ItemType
+  cost            Int           @default(0)
+  quantity        Int           @default(1)
+  brand           String?
+
+  serviceRecord   ServiceRecord @relation(fields: [serviceRecordId], references: [id], onDelete: Cascade)
+
+  @@map("service_items")
+}
+
+enum ServiceType {
+  PERIODIC       // Servis berkala
+  PART_CHANGE    // Ganti komponen
+  REPAIR         // Perbaikan
+  WASH           // Cuci motor
+  OTHER
+}
+
+enum ItemType {
+  PART
+  LABOR
+  FLUID
+  OTHER
+}
+
+// ─────────────────────────────────────────
+// FUEL LOG
+// ─────────────────────────────────────────
+model FuelLog {
+  id           String    @id @default(cuid())
+  motorcycleId String
+  fuelType     FuelType
+  liters       Float?
+  totalCost    Int       // IDR
+  kmAtFill     Int
+  pricePerLiter Int?
+  isFull       Boolean   @default(true)
+  note         String?
+  filledAt     DateTime  @default(now())
+
+  // Calculated fields (stored for performance)
+  kmPerLiter   Float?    // Dihitung setelah pengisian berikutnya
+
+  motorcycle   Motorcycle @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("fuel_logs")
+}
+
+enum FuelType {
+  PERTALITE
+  PERTAMAX
+  PERTAMAX_TURBO
+  PERTAMINA_DEX
+  SHELL_V_POWER
+  OTHER
+}
+
+// ─────────────────────────────────────────
+// EXPENSE - General expenses
+// ─────────────────────────────────────────
+model Expense {
+  id           String      @id @default(cuid())
+  motorcycleId String
+  category     ExpenseCategory
+  title        String
+  amount       Int         // IDR
+  note         String?
+  receiptUrl   String?
+  date         DateTime    @default(now())
+  createdAt    DateTime    @default(now())
+
+  motorcycle   Motorcycle  @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("expenses")
+}
+
+enum ExpenseCategory {
+  SERVICE       // Sudah di-handle ServiceRecord, tapi bisa tambahan
+  FUEL          // Sudah di-handle FuelLog
+  PARKING
+  TOLL
+  ACCESSORIES
+  TAX           // Pajak tahunan
+  INSURANCE
+  WASH
+  OTHER
+}
+
+// ─────────────────────────────────────────
+// COMPONENT LIFE TRACKER
+// ─────────────────────────────────────────
+model ComponentLife {
+  id              String        @id @default(cuid())
+  motorcycleId    String
+  componentType   ComponentType
+  brand           String?
+  installedDate   DateTime
+  installedKm     Int
+  expectedLifeKm  Int?          // Expected life in KM
+  expectedLifeDays Int?         // Expected life in days
+  replacedDate    DateTime?
+  replacedKm      Int?
+  isActive        Boolean       @default(true)
+  note            String?
+  createdAt       DateTime      @default(now())
+
+  motorcycle      Motorcycle    @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("component_lives")
+}
+
+enum ComponentType {
+  OLI
+  BAN_DEPAN
+  BAN_BELAKANG
+  KAMPAS_REM_DEPAN
+  KAMPAS_REM_BELAKANG
+  AKI
+  BUSI
+  FILTER_UDARA
+  FILTER_OLI
+  RANTAI
+  GEAR_SET
+  CVT_BELT
+  CVT_ROLLER
+  SHOCK_DEPAN
+  SHOCK_BELAKANG
+  KOPLING
+  OTHER
+}
+
+// ─────────────────────────────────────────
+// REMINDER
+// ─────────────────────────────────────────
+model Reminder {
+  id             String         @id @default(cuid())
+  motorcycleId   String
+  type           ReminderType
+  title          String
+  triggerKm      Int?           // Reminder at this KM
+  triggerDate    DateTime?      // Reminder at this date
+  intervalKm     Int?           // Repeat every X km
+  intervalDays   Int?           // Repeat every X days
+  isActive       Boolean        @default(true)
+  isDismissed    Boolean        @default(false)
+  lastTriggeredAt DateTime?
+  createdAt      DateTime       @default(now())
+
+  motorcycle     Motorcycle     @relation(fields: [motorcycleId], references: [id], onDelete: Cascade)
+
+  @@map("reminders")
+}
+
+enum ReminderType {
+  SERVICE
+  OIL_CHANGE
+  PART_CHECK
+  DOCUMENT_EXPIRY  // STNK, pajak
+  INSURANCE
+  CUSTOM
+}
